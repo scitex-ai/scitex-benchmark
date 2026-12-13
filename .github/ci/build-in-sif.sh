@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Runs INSIDE the reused scitex-ci SIF (apptainer exec — invoked via
 # exec-in-sif.sh). Builds scitex-benchmark's wheel + sdist into ./dist/.
+# Adapted from scitex-ssh's .github/ci/build-in-sif.sh (the fleet's
+# established sibling convention) — only the TMPDIR label and echoed package
+# name changed; logic otherwise unchanged.
 #
 # WHY build in the SIF: the self-hosted Spartan runner has no Python on the
 # bare node (the whole reason the old `actions/setup-python@v5` step failed:
@@ -28,6 +31,16 @@ test -x "$PY" || {
 
 export LC_ALL=C.UTF-8 LANG=C.UTF-8
 
+"$PY" - <<'PYTHON'
+import os
+import tomllib
+from pathlib import Path
+
+version = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+if os.environ["RELEASE_TAG"] != f"v{version}":
+    raise SystemExit("The release tag must match the project version.")
+PYTHON
+
 # Writable scratch (the runner's TMPDIR=~/.cache/tmp is a host path that does
 # NOT resolve inside the container). Node-local /tmp is writable + ephemeral.
 TMPDIR="/tmp/build-scitex_benchmark-${GITHUB_RUN_ID:-0}-${GITHUB_RUN_ATTEMPT:-0}-$V"
@@ -52,13 +65,13 @@ echo "build: py=$("$PY" -V) target=$TMPDIR/site"
 # Install the PEP 517 build frontend into the writable target (uv fast path,
 # pip safety net), then build with it. Clean dist/ first so only the freshly
 # built artifacts are uploaded.
-uv pip install --python "$PY" --target="$TMPDIR/site" build ||
-    "$PY" -m pip install --target="$TMPDIR/site" build
+uv pip install --python "$PY" --target="$TMPDIR/site" build twine
 
 export PYTHONPATH="$TMPDIR/site${PYTHONPATH:+:$PYTHONPATH}"
 
 rm -rf dist
 "$PY" -m build --outdir dist
+"$PY" -m twine check --strict dist/*.whl dist/*.tar.gz
 
 echo "=== built artifacts ==="
 ls -l dist
