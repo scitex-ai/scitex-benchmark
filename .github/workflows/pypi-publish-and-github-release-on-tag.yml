@@ -158,14 +158,22 @@ jobs:
             dist/*.tar.gz
           if-no-files-found: error
 
+  # A tag push publishes. A dispatch publishes only an existing tag from main
+  # with publish=true; a publish=false dispatch qualifies a branch and stops
+  # before publish. Kept as its own job so publish keeps the exact native-job
+  # admission condition the runner-destination audit requires.
+  publication-request:
+    needs: resolve
+    if: github.event_name == 'push' || (github.ref == 'refs/heads/main' && inputs.publish)
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Record the publication trigger
+        run: echo "Publication requested by $GITHUB_EVENT_NAME on $GITHUB_REF"
+
   publish:
-    needs: [resolve, runner-admission, require-release-admission, build]
-    # A tag push publishes. A dispatch publishes only an existing tag from main
-    # with publish=true; a publish=false dispatch qualifies a branch and stops here.
-    if: >-
-      ${{ needs.runner-admission.outputs.native_authorized == 'true'
-          && (github.event_name == 'push'
-              || (github.ref == 'refs/heads/main' && inputs.publish)) }}
+    needs: [resolve, runner-admission, require-release-admission, build, publication-request]
+    if: ${{ needs.runner-admission.outputs.native_authorized == 'true' }}
     runs-on: ${{ fromJSON(needs.runner-admission.outputs.runs_on) }}
     environment:
       name: pypi
