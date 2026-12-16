@@ -68,14 +68,8 @@ export PATH="$VENV/bin:$PATH"
 
 echo "py=$("$VENV/bin/python" -V) target=$TMPDIR/site"
 
-# Install scitex-benchmark + its [all,dev] extras WITH deps into the writable target.
-# Fallback chain mirrors scitex-benchmark's historical bare-uv/pip workflow so a
-# packaging hiccup in an optional extra doesn't strand CI: [all,dev] → [dev] →
-# bare. uv first (fast resolver), pip as a final safety net.
-uv pip install --python "$VENV/bin/python" --target="$TMPDIR/site" -e ".[all,dev]" ||
-    uv pip install --python "$VENV/bin/python" --target="$TMPDIR/site" -e ".[dev]" ||
-    uv pip install --python "$VENV/bin/python" --target="$TMPDIR/site" -e "." ||
-    pip install --target="$TMPDIR/site" -e ".[dev]"
+# Install the full declared release test profile into the writable target.
+uv pip install --python "$VENV/bin/python" --target="$TMPDIR/site" -e ".[all,dev]"
 
 export PYTHONPATH="$TMPDIR/site:$PWD/src${PYTHONPATH:+:$PYTHONPATH}"
 
@@ -86,16 +80,12 @@ export PYTHONPATH="$TMPDIR/site:$PWD/src${PYTHONPATH:+:$PYTHONPATH}"
 # scitex-benchmark style-stack are naturally isolated per worker — the safe way to
 # parallelise a matplotlib-heavy suite.
 #
-# Worker count: use ALL cores. Each matrix leg now runs on its own dedicated
-# self-hosted node (one runner per node: scitex-benchmark-01/02/03), so there is no
-# co-tenant to yield half the box to — the old nproc//2 cap left 2x the cores
-# idle. nice/ionice (below) handles the "yield to higher-priority work if the
-# node is ever shared" concern instead of statically reserving half the CPUs.
-# Floor 4. pyproject addopts carries `-v`; override to `-q` here — 2460 verbose
-# lines x workers bloats the CI log and adds measurable overhead.
+# Cap worker use on shared hosts.
 NPROC="$(nproc 2>/dev/null || echo 4)"
 WORKERS=$NPROC
-[ "$WORKERS" -lt 4 ] && WORKERS=4
+if [ "$WORKERS" -gt 4 ]; then
+    WORKERS=4
+fi
 echo "xdist workers=$WORKERS (nproc=$NPROC)"
 
 # Warm the matplotlib font cache ONCE, single-process, before xdist forks the
@@ -130,5 +120,5 @@ fi
 # code propagate to the runner step).
 exec nice -n 19 ionice -c 3 \
     python -m pytest tests/ -n "$WORKERS" --dist load -q \
-    --cov=src/scitex_benchmark --cov-report=xml --cov-report=term \
+    --cov=src/scitex_benchmark --cov-report="xml:$TMPDIR/coverage.xml" --cov-report=term \
     -p no:cacheprovider
