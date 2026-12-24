@@ -11,6 +11,7 @@ one-assertion-per-test siblings that share an Arrange/Act fixture.
 """
 
 import os
+import random
 import tempfile
 import time
 
@@ -162,7 +163,7 @@ def two_size_suite_results():
     def my_func():
         return 42
 
-    def data_gen():
+    def data_gen(size):
         return (), {}
 
     suite.add_benchmark(my_func, data_gen, sizes=["small", "large"])
@@ -1005,7 +1006,7 @@ class TestBenchmarkOutputContract:
             return value + increment
 
         suite.add_benchmark(
-            report_target, lambda: ((4,), {"increment": 2}),
+            report_target, lambda size: ((4,), {"increment": 2}),
             name="report-target", sizes=["tiny", "small"],
         )
         # Act
@@ -1051,6 +1052,66 @@ class TestBenchmarkOutputContract:
 # ============================================================================
 # Main
 # ============================================================================
+
+
+def test_suite_measures_data_of_each_size():
+    """The sizes used to be labels only: every row measured the same data."""
+    # Arrange
+    seen = []
+    suite = BenchmarkSuite("sizes")
+    suite.add_benchmark(seen.append, lambda size: (("x" * size,), {}), "append", sizes=[1, 10])
+    # Act
+    suite.run(iterations=1, verbose=False)
+    # Assert
+    assert {len(text) for text in seen} == {1, 10}
+
+
+def test_suite_refuses_sizes_that_would_not_be_measured():
+    # Arrange
+    suite = BenchmarkSuite("sizes")
+    # Act
+    # Assert
+    with pytest.raises(ValueError, match="would all measure the same data"):
+        suite.add_benchmark(len, lambda: (("x",), {}), "len", sizes=["1MB", "10MB"])
+
+
+def test_suite_leaves_a_default_argument_of_the_generator_alone():
+    # Arrange
+    seen = []
+    suite = BenchmarkSuite("closure")
+    suite.add_benchmark(seen.append, lambda n=5: ((n,), {}), "append", sizes=["small"])
+    # Act
+    suite.run(iterations=1, verbose=False)
+    # Assert
+    assert set(seen) == {5}
+
+
+def test_compare_implementations_gives_all_of_them_the_same_untouched_data():
+    # Arrange
+    seen = {}
+
+    def spoils_its_input(x):
+        seen.setdefault("first", list(x))
+        x.clear()
+
+    def reads(x):
+        seen.setdefault("second", list(x))
+
+    # Act
+    compare_implementations(
+        {"a": spoils_its_input, "b": reads}, lambda: (([random.random() for _ in range(3)],), {}), iterations=1
+    )
+    # Assert
+    assert seen["first"] == seen["second"]
+
+
+def test_compare_implementations_has_one_baseline_for_each_size():
+    # Arrange
+    implementations = {"a": lambda n: sum(range(n)), "b": lambda n: n}
+    # Act
+    df = compare_implementations(implementations, lambda size: ((size,), {}), iterations=2, sizes=[10, 1000])
+    # Assert
+    assert df[df["implementation"] == "a"]["speedup"].tolist() == [1.0, 1.0]
 
 if __name__ == "__main__":
     import os

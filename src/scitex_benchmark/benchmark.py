@@ -7,6 +7,7 @@
 Core benchmarking functionality for SciTeX.
 """
 
+import copy
 import gc
 import inspect
 import os
@@ -143,6 +144,34 @@ def benchmark_function(
     )
 
 
+def _takes_size(test_data_generator: Callable) -> bool:
+    """Whether the generator asks for a size: a required argument, or one named size."""
+    try:
+        parameters = inspect.signature(test_data_generator).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(
+        p.name == "size" or p.default is p.empty
+        for p in parameters
+        if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+    )
+
+
+def _check_sizes(test_data_generator: Callable, sizes) -> None:
+    if sizes and len(sizes) > 1 and not _takes_size(test_data_generator):
+        raise ValueError(
+            f"sizes {list(sizes)} would all measure the same data: the test data "
+            "generator takes no argument. Give it one, for example "
+            "lambda size: ((make_data(size),), {})"
+        )
+
+
+def _data_of(test_data_generator: Callable, size) -> Tuple[tuple, dict]:
+    if size is not None and _takes_size(test_data_generator):
+        return test_data_generator(size)
+    return test_data_generator()
+
+
 def compare_implementations(
     implementations: Dict[str, Callable],
     test_data_generator: Callable[[], Tuple[tuple, dict]],
@@ -157,43 +186,43 @@ def compare_implementations(
     implementations : dict
         Dictionary mapping implementation names to functions
     test_data_generator : callable
-        Function that returns (args, kwargs) for testing
+        Function that returns (args, kwargs) for testing. With ``sizes`` it takes
+        the size as its argument.
     iterations : int
         Number of iterations per implementation
     sizes : list, optional
-        List of input sizes to test
+        Input sizes to test; the result then has a ``size`` column and each
+        speedup is relative to the first implementation at the same size
 
     Returns
     -------
     pd.DataFrame
         Comparison results
     """
+    _check_sizes(test_data_generator, sizes)
     results = []
-
-    for name, func in implementations.items():
-        # Generate test data
-        args, kwargs = test_data_generator()
-
-        # Benchmark
-        result = benchmark_function(
-            func, args=args, kwargs=kwargs, iterations=iterations
-        )
-
-        results.append(
-            {
+    for size in sizes or [None]:
+        # The same data for all of them, and a fresh copy for each, because an
+        # implementation may change its input.
+        data = _data_of(test_data_generator, size)
+        for name, func in implementations.items():
+            args, kwargs = copy.deepcopy(data)
+            result = benchmark_function(func, args=args, kwargs=kwargs, iterations=iterations)
+            row = {
                 "implementation": name,
                 "mean_time": result.mean_time,
                 "std_time": result.std_time,
-                "speedup": 1.0,  # Will calculate relative to baseline
             }
-        )
+            results.append(row if size is None else {"size": size, **row})
 
     df = pd.DataFrame(results)
 
-    # Calculate speedup relative to first implementation
-    baseline_time = df.iloc[0]["mean_time"]
-    df["speedup"] = baseline_time / df["mean_time"]
-
+    # Speedup relative to the first implementation, within each size
+    if sizes:
+        baseline = df.groupby("size", sort=False)["mean_time"].transform("first")
+    else:
+        baseline = df.iloc[0]["mean_time"]
+    df["speedup"] = baseline / df["mean_time"]
     return df
 
 
@@ -212,7 +241,8 @@ class BenchmarkSuite:
         name: Optional[str] = None,
         sizes: Optional[List[str]] = None,
     ):
-        """Add a benchmark to the suite."""
+        """Add a benchmark. With more than one size, the generator gets the size."""
+        _check_sizes(test_data_generator, sizes)
         self.benchmarks.append(
             {
                 "func": func,
@@ -232,7 +262,9 @@ class BenchmarkSuite:
 
             for size in benchmark["sizes"]:
                 # Generate test data
-                args, kwargs = benchmark["data_gen"]()
+                args, kwargs = _data_of(
+                    benchmark["data_gen"], None if size == "default" else size
+                )
 
                 # Run benchmark
                 result = benchmark_function(
@@ -324,8 +356,9 @@ def create_io_benchmark_suite() -> BenchmarkSuite:
     suite = BenchmarkSuite("IO Operations")
 
     # Benchmark numpy file loading
-    def numpy_data_gen():
-        data = np.random.randn(1000, 1000)
+    def numpy_data_gen(size):
+        n = int(size.removesuffix("MB")) * 1_000_000 // 8  # float64
+        data = np.random.default_rng(0).standard_normal(n)
         with tempfile.NamedTemporaryFile(suffix=".npy", delete=False) as f:
             np.save(f.name, data)
             return (f.name,), {}
@@ -345,9 +378,11 @@ def create_stats_benchmark_suite() -> BenchmarkSuite:
     suite = BenchmarkSuite("Statistics Operations")
 
     # Benchmark correlation
-    def corr_data_gen():
-        x = np.random.randn(1000)
-        y = x + np.random.randn(1000) * 0.5
+    def corr_data_gen(size):
+        n = int(size.removesuffix("_samples"))
+        rng = np.random.default_rng(0)
+        x = rng.standard_normal(n)
+        y = x + rng.standard_normal(n) * 0.5
         return (x, y), {"n_perm": 1000}
 
     import scitex_stats

@@ -91,11 +91,15 @@ class PerformanceMonitor:
             if metric.exception:
                 stats["errors"] += 1
 
-            # Check alerts
-            self._check_alerts(metric)
+            alerts = self._check_alerts(metric)
+
+        # Outside the lock: a handler may ask this monitor for its statistics
+        for alert in alerts:
+            for callback in self.alert_callbacks:
+                callback(alert)
 
     def _check_alerts(self, metric: PerformanceMetric):
-        """Check if metric triggers any alerts."""
+        """Return the alerts that this metric triggers."""
         alerts_triggered = []
 
         # Slow function alert
@@ -134,10 +138,7 @@ class PerformanceMonitor:
                     }
                 )
 
-        # Trigger callbacks
-        for alert in alerts_triggered:
-            for callback in self.alert_callbacks:
-                callback(alert)
+        return alerts_triggered
 
     def add_alert_callback(self, callback: Callable[[Dict[str, Any]], None]):
         """Add a callback for performance alerts."""
@@ -262,7 +263,7 @@ def track_performance(func: Callable) -> Callable:
             mem_before = None
 
         # Time the function
-        start_time = time.time()
+        start_wall, start_time = time.time(), time.perf_counter()
         exception = None
         result = None
 
@@ -272,7 +273,7 @@ def track_performance(func: Callable) -> Callable:
             exception = str(e)
             raise
         finally:
-            duration = time.time() - start_time
+            duration = time.perf_counter() - start_time
 
             # Get memory after
             mem_delta = None
@@ -295,7 +296,7 @@ def track_performance(func: Callable) -> Callable:
 
             # Record metric
             metric = PerformanceMetric(
-                timestamp=start_time,
+                timestamp=start_wall,
                 function=func.__name__,
                 duration=duration,
                 memory_delta=mem_delta,

@@ -49,12 +49,14 @@ class FunctionProfiler:
             pr = cProfile.Profile()
             pr.enable()
 
-            # Call function
-            start_time = time.time()
-            result = func(*args, **kwargs)
-            end_time = time.time()
-
-            pr.disable()
+            # Call function; stop profiling also when it fails, or nothing can be
+            # profiled any more in this process
+            start_time = time.perf_counter()
+            try:
+                result = func(*args, **kwargs)
+            finally:
+                pr.disable()
+            end_time = time.perf_counter()
 
             # Store results
             func_name = func.__name__
