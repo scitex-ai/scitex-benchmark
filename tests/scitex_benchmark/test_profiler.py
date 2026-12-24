@@ -826,15 +826,22 @@ class TestProfilerOutputContract:
         captured = capsys.readouterr()
         output = captured.out
         markers = [
-            "Profile for report_profile_target:", "Total calls: 2", "Total time:",
-            "Avg time per call:", "Detailed stats:", "function calls",
-            "ncalls", "report_profile_target)",
+            "Profile for report_profile_target:",
+            "Total calls: 2",
+            "Total time:",
+            "Avg time per call:",
+            "Detailed stats:",
+            "function calls",
+            "ncalls",
+            "report_profile_target)",
         ]
         # Assert
         assert (
             all(marker in output for marker in markers),
             output.find(markers[0]) < output.find(markers[4]) < output.find(markers[5]),
-            captured.err, values, profiler.call_counts["report_profile_target"],
+            captured.err,
+            values,
+            profiler.call_counts["report_profile_target"],
             slogging.get_level(),
         ) == (True, True, "", [10, 15], 2, profile_log_threshold)
 
@@ -853,9 +860,12 @@ class TestProfilerOutputContract:
         assert (
             "function calls" in report["profile"],
             "report_profile_target)" in report["profile"],
-            report["call_count"], report["total_time"] >= 0,
+            report["call_count"],
+            report["total_time"] >= 0,
             report["avg_time"] == report["total_time"] / 2,
-            captured.out, captured.err, slogging.get_level(),
+            captured.out,
+            captured.err,
+            slogging.get_level(),
         ) == (True, True, 2, True, True, "", "", profile_log_threshold)
 
     def test_block_profile_keeps_header_and_real_pstats_body(
@@ -870,9 +880,13 @@ class TestProfilerOutputContract:
         # Assert
         assert (
             "Profile for block 'stdout-contract':" in output,
-            "Total time:" in output, "function calls" in output,
-            "ncalls" in output, "report_profile_target)" in output,
-            captured.err, value, slogging.get_level(),
+            "Total time:" in output,
+            "function calls" in output,
+            "ncalls" in output,
+            "report_profile_target)" in output,
+            captured.err,
+            value,
+            slogging.get_level(),
         ) == (True, True, True, True, True, "", 10, profile_log_threshold)
 
     def test_block_error_preserves_exception_and_stdout_report(
@@ -890,8 +904,11 @@ class TestProfilerOutputContract:
         captured = capsys.readouterr()
         # Assert
         assert (
-            type(error), str(error), "error-contract" in captured.out,
-            "function calls" in captured.out, captured.err,
+            type(error),
+            str(error),
+            "error-contract" in captured.out,
+            "function calls" in captured.out,
+            captured.err,
         ) == (ValueError, "original callable error", True, True, "")
 
     def test_line_profile_keeps_source_report_on_stdout(
@@ -907,9 +924,12 @@ class TestProfilerOutputContract:
         # Assert
         assert (
             "Line timings for report_profile_target:" in captured.out,
-            "Total time:" in captured.out, "Source code:" in captured.out,
+            "Total time:" in captured.out,
+            "Source code:" in captured.out,
             "return sum(range(value))" in captured.out,
-            captured.err, value, slogging.get_level(),
+            captured.err,
+            value,
+            slogging.get_level(),
         ) == (True, True, True, True, "", 10, profile_log_threshold)
 
     def test_missing_line_profile_preserves_stdout_message(
@@ -935,12 +955,20 @@ class TestProfilerOutputContract:
         # Assert
         assert (
             "Memory usage for 'small-memory-contract':" in captured.out,
-            "Start:" in captured.out, "End:" in captured.out,
-            "Delta:" in captured.out, captured.err, value,
+            "Start:" in captured.out,
+            "End:" in captured.out,
+            "Delta:" in captured.out,
+            captured.err,
+            value,
             captured.out == "" if not memory_available else True,
         ) == (
-            memory_available, memory_available, memory_available,
-            memory_available, "", 10, True,
+            memory_available,
+            memory_available,
+            memory_available,
+            memory_available,
+            "",
+            10,
+            True,
         )
 
     def test_module_wrapper_keeps_instructions_and_result(
@@ -960,8 +988,10 @@ class TestProfilerOutputContract:
         assert (
             "Profiling 1 functions" in captured.out,
             "Wrapped: report_profile_target" in captured.out,
-            "Call get_profile_report() when done." in captured.out,
-            captured.err, value, profiler.call_counts["report_profile_target"],
+            "Call get_report() of the returned profiler" in captured.out,
+            captured.err,
+            value,
+            profiler.call_counts["report_profile_target"],
         ) == (True, True, True, "", 10, 1)
 
     def test_profiler_report_keeps_diagnostics_and_log_threshold(
@@ -1008,6 +1038,7 @@ def test_profiling_works_again_after_a_function_failed():
     result = profiler.profile(lambda: 7)()
     # Assert
     assert result == 7
+
 
 if __name__ == "__main__":
     import os

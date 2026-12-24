@@ -31,9 +31,11 @@
 ```python
 import scitex_benchmark as sb
 
+my_input = list(range(10_000))
+
 # Single-function benchmark
 result = sb.benchmark_function(
-    my_func,
+    sorted,
     args=(my_input,),
     iterations=20,
     warmup=2,
@@ -42,8 +44,8 @@ print(f"{result.function_name}: {result.mean_time:.3f}s ± {result.std_time:.3f}
 
 # Compare two implementations
 df = sb.compare_implementations(
-    implementations={"v1": impl_a, "v2": impl_b},
-    test_data_generator=lambda: ((input,), {}),
+    implementations={"v1": sorted, "v2": list},
+    test_data_generator=lambda: ((my_input,), {}),
 )
 print(df)
 ```
@@ -52,10 +54,10 @@ print(df)
 
 ```mermaid
 flowchart LR
-    Code[user code] --> P[Profiler ctx]
+    Code[user code] --> P[profile_function]
     Code --> B[benchmark - repeated runs]
-    Code --> M[Monitor - long runs]
-    P --> Stats[wall-clock + RSS]
+    Code --> M[track_performance - every call]
+    P --> Stats[time + memory]
     B --> Stats
     M --> Stats
     Stats --> Report[summary - DataFrame / CSV]
@@ -89,7 +91,7 @@ flowchart LR
     SUITE[BenchmarkSuite] --> BP
     DF --> CSV[CSV on disk]
     PROF[profile_function] --> CP[cProfile stats]
-    MON[PerformanceMonitor] --> RSS[CPU / RAM samples]
+    MON[PerformanceMonitor] --> RSS[time / memory / errors of calls]
 ```
 
 <p align="center"><sub><b>Figure 2.</b> Architecture. Callables flow into benchmark runs, profilers, or monitors; outputs are DataFrames, CSVs, or stat reports.</sub></p>
@@ -106,14 +108,22 @@ import scitex_benchmark as sb
 
 # Benchmark suite — time across input sizes; gen_input(size) returns (args, kwargs)
 suite = sb.BenchmarkSuite("io")
-suite.add_benchmark(my_func, gen_input, "name", sizes=["1MB", "10MB"])
+def gen_input(size):
+    return (list(range(size)),), {}
+
+suite.add_benchmark(sorted, gen_input, "sort", sizes=[1_000, 10_000])
 results = suite.run()
 
-# Performance monitor — track CPU/RAM/error metrics over time
-monitor = sb.PerformanceMonitor()
-monitor.start()
-long_running_job()
-stats = monitor.get_stats()
+# Performance monitor — time, memory change and errors of each call
+from scitex_benchmark.monitor import start_monitoring
+
+@sb.track_performance
+def job(n):
+    return sum(range(n))
+
+start_monitoring()
+job(10_000)
+stats = sb.get_performance_stats()
 
 # Profiler decorator — cProfile instrumentation
 @sb.profile_function
