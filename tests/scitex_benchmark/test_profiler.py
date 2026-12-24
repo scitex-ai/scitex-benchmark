@@ -989,6 +989,26 @@ class TestProfilerOutputContract:
 # Main
 # ============================================================================
 
+
+def test_profiling_works_again_after_a_function_failed():
+    # Arrange
+    from scitex_benchmark.profiler import FunctionProfiler
+
+    profiler = FunctionProfiler()
+
+    @profiler.profile
+    def fails():
+        raise ValueError("expected")
+
+    try:
+        fails()
+    except ValueError:
+        pass
+    # Act
+    result = profiler.profile(lambda: 7)()
+    # Assert
+    assert result == 7
+
 if __name__ == "__main__":
     import os
 

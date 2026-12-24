@@ -104,7 +104,7 @@ flowchart LR
 ```python
 import scitex_benchmark as sb
 
-# Benchmark suite — time across input sizes
+# Benchmark suite — time across input sizes; gen_input(size) returns (args, kwargs)
 suite = sb.BenchmarkSuite("io")
 suite.add_benchmark(my_func, gen_input, "name", sizes=["1MB", "10MB"])
 results = suite.run()
