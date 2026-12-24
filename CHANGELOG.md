@@ -7,6 +7,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- `profile_module()` names the right place for its results, `get_report()` of the profiler that
+  it returns. It named `get_profile_report()`, which does not have them.
+- The skill pages and the README name only what exists: `@benchmark`, `Monitor`, `profile_call`
+  and a command line do not. They say that `track_performance` needs `start_monitoring()`. A test
+  runs every example.
 - Fix benchmarks over several sizes: `sizes` was only a label, and every row measured
   the same data. The test data generator now receives the size; several sizes with a
   generator that takes none raise `ValueError`. The built-in I/O and statistics suites

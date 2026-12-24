@@ -9,111 +9,144 @@ tags: [scitex-benchmark-python-api]
 # Python API
 
 ```python
-from scitex_benchmark import (
-    benchmark_function,         # Single-function benchmark
-    compare_implementations,    # Compare multiple implementations
-    BenchmarkResult,            # Dataclass holding per-run results
-    BenchmarkSuite,             # Collection of benchmarks for a module
-    run_all_benchmarks,         # Run all pre-defined benchmark suites
-    profile_function,           # Decorator — profile a single function
-    profile_module,             # Profile all matching functions in a module
-    get_profile_report,         # Retrieve profiling report from global profiler
-    PerformanceMonitor,         # Monitor CPU/RAM/error metrics over time
-    track_performance,          # Decorator — track function performance
-    get_performance_stats,      # Get aggregated performance statistics
-)
+import scitex_benchmark as sb
 ```
 
-## benchmark_function(func, args=(), kwargs=None, iterations=10, warmup=2, input_size=None, measure_memory=False) -> BenchmarkResult
+## Benchmark
 
-Run repeated timed calls to `func(*args, **kwargs)`, optionally measuring memory via `psutil`.
+### `benchmark_function(func, args=(), kwargs=None, iterations=10, warmup=2, input_size=None, measure_memory=False)`
+
+Calls `func(*args, **kwargs)` repeatedly and returns a `BenchmarkResult` with
+`function_name`, `module`, `mean_time`, `std_time`, `min_time`, `max_time` (seconds)
+and `iterations`. With `measure_memory=True`, `memory_usage` is the memory of the
+whole process in MB after the runs.
 
 ```python
-result = benchmark_function(sum, args=(range(10**6),), iterations=5)
-print(result.mean_time)   # average wall-clock seconds
-print(result.min_time)    # fastest single run
-print(result.std_time)    # std deviation across runs
+import scitex_benchmark as sb
+
+result = sb.benchmark_function(sum, args=(range(10**5),), iterations=5)
+print(result.mean_time, result.min_time, result.std_time)
+print(result.to_dict())
 ```
 
-## compare_implementations(implementations, test_data_generator, iterations=10, sizes=None) -> pd.DataFrame
+### `compare_implementations(implementations, test_data_generator, iterations=10, sizes=None)`
 
-Compare N implementations on the same input. Returns a DataFrame with columns `implementation`, `mean_time`, `std_time`, `speedup`.
+Runs each implementation on the same data. Returns a DataFrame with the columns
+`implementation`, `mean_time`, `std_time` and `speedup` (relative to the first one).
+With `sizes` the generator gets the size, and there is a column `size`.
 
 ```python
-df = compare_implementations(
-    implementations={"loop": fn_loop, "numpy": fn_numpy},
-    test_data_generator=lambda: ((arr,), {}),
-    iterations=10,
+import scitex_benchmark as sb
+
+
+def with_loop(values):
+    total = 0
+    for value in values:
+        total += value
+    return total
+
+
+df = sb.compare_implementations(
+    implementations={"loop": with_loop, "builtin": sum},
+    test_data_generator=lambda size: ((list(range(size)),), {}),
+    iterations=5,
+    sizes=[1_000, 10_000],
 )
+print(df)
 ```
 
-## BenchmarkSuite(name)
-
-Collection of benchmarks sharing a common name/theme.
+### `BenchmarkSuite(name)`
 
 | Method | Description |
 |---|---|
-| `add_benchmark(func, data_gen, name=None, sizes=None)` | Register a benchmark |
-| `run(iterations=10, verbose=True)` | Execute all and return results as DataFrame |
-| `save_results(path)` | Save to CSV |
-| `compare_with_baseline(baseline_path)` | Compare against a previous run CSV |
-
-## profile_function(func) -> Callable
-
-Decorator that instruments every call to `func` with `cProfile`.
+| `add_benchmark(func, test_data_generator, name=None, sizes=None)` | Register a benchmark |
+| `run(iterations=10, verbose=True)` | Run all, return a DataFrame |
+| `save_results(path)` | Save the last run as CSV |
+| `compare_with_baseline(baseline_path)` | Compare the last run with such a CSV; column `speedup` |
 
 ```python
-@profile_function
-def my_func(x):
-    return x ** 2
+import scitex_benchmark as sb
+
+suite = sb.BenchmarkSuite("sorting")
+suite.add_benchmark(sorted, lambda size: ((list(range(size)),), {}), sizes=[100, 1_000])
+suite.run(iterations=5, verbose=False)
+suite.save_results("baseline.csv")
+
+suite.run(iterations=5, verbose=False)
+print(suite.compare_with_baseline("baseline.csv")[["size", "speedup"]])
 ```
 
-## profile_block(name) -> contextmanager
+- `benchmark_module(module_name, pattern="test_*")`: a suite of the matching
+  functions of a module, which are called without arguments.
+- `run_all_benchmarks(output_dir="./benchmark_results")`: runs the built-in suites
+  for scitex-io (files up to 100 MB) and scitex-stats, writes CSV files and returns
+  a dict of DataFrames.
 
-Context manager that profiles a block of code.
+## Profile
+
+- `profile_function(func)`: a decorator that runs each call under `cProfile`.
+- `get_profile_report()`: a dict, function name to `call_count`, `total_time`,
+  `avg_time` and `profile` (the text of cProfile).
+- `profile_module(module_name, pattern="*")`: replaces the matching functions **in
+  the module** by profiled ones and returns a profiler; its `get_report()` has the
+  results, `get_profile_report()` does not.
+- `profile_block(name)` is not part of the top level: import it from
+  `scitex_benchmark.profiler`. It prints the profile of a `with` block.
 
 ```python
-with profile_block("data_processing"):
-    data = process_data()
+import math
+
+import scitex_benchmark as sb
+from scitex_benchmark.profiler import profile_block
+
+
+@sb.profile_function
+def work(n):
+    return sum(range(n))
+
+
+work(10_000)
+print(sb.get_profile_report()["work"]["call_count"])     # 1
+
+profiler = sb.profile_module("math", pattern="sqrt")
+math.sqrt(2)
+print(profiler.get_report()["sqrt"]["call_count"])       # 1
+
+with profile_block("sorting"):
+    sorted(range(10_000))
 ```
 
-## get_profile_report() -> dict
+## Monitor
 
-Return profiling summary for all functions tracked by the global profiler. Keys are function names; each value contains `call_count`, `total_time`, `avg_time`, and `profile` (the cProfile text dump).
+- `track_performance(func)`: a decorator that records duration, memory change, sizes
+  and errors of each call, but only after `start_monitoring()`, which is in
+  `scitex_benchmark.monitor`, as are `stop_monitoring()` and
+  `set_performance_alerts(slow_function=..., memory_spike=..., error_rate=...)`.
+- `get_performance_stats(function=None)`: `count`, `avg_time`, `min_time`, `max_time`
+  and `error_rate` for each function, or for the one that is named.
 
-## PerformanceMonitor(max_history=1000)
+```python
+import scitex_benchmark as sb
+from scitex_benchmark.monitor import start_monitoring
 
-Long-running resource and performance monitor.
+
+@sb.track_performance
+def work(n):
+    return sum(range(n))
+
+
+start_monitoring()
+work(10_000)
+print(sb.get_performance_stats("work")["count"])     # 1
+```
+
+`PerformanceMonitor(max_history=1000)` is a monitor of your own. It holds what you
+record; it does not watch the process.
 
 | Method | Description |
 |---|---|
-| `start()` / `stop()` | Begin / end monitoring session |
-| `record_metric(metric)` | Record a `PerformanceMetric` |
-| `get_stats(function=None)` | Get aggregated stats (optionally for one function) |
-| `save_metrics(path)` | Serialise all metrics as JSON |
-| `load_metrics(path)` | Restore metrics from JSON |
-| `add_alert_callback(callback)` | Register a handler for threshold alerts |
-
-## track_performance(func) -> Callable
-
-Decorator that records wall-clock time, memory delta, argument/result sizes, and exceptions to the global `PerformanceMonitor`.
-
-```python
-@track_performance
-def my_func(x):
-    return x ** 2
-```
-
-## get_performance_stats(function=None) -> dict
-
-Return aggregated statistics from the global `PerformanceMonitor`.
-
-## profile_module(module_name, pattern="*") -> FunctionProfiler
-
-Wrap every callable in `module_name` matching `pattern` with profiling. Returns a `FunctionProfiler` instance whose `get_report()` produces the summary.
-
-```python
-profiler = profile_module("math", pattern="sqrt")
-# now call math.sqrt(...) normally
-report = profiler.get_report()
-```
+| `start()` / `stop()` | Begin / end recording |
+| `record_metric(metric)` | Record a `scitex_benchmark.monitor.PerformanceMetric` |
+| `get_stats(function=None)` | Statistics, as above |
+| `save_metrics(path)` / `load_metrics(path)` | Write / read all metrics as JSON |
+| `add_alert_callback(callback)` | Call `callback(alert)` for slow calls (over 1 s), memory (over 100 MB) and errors (over 10 %) |
