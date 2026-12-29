@@ -14,56 +14,87 @@
 
 <!-- scitex-badges:start -->
 <p align="center">
-  <a href="https://pypi.org/project/scitex-benchmark/"><img src="https://img.shields.io/pypi/v/scitex-benchmark.svg" alt="PyPI"></a>
-  <a href="https://pypi.org/project/scitex-benchmark/"><img src="https://img.shields.io/pypi/pyversions/scitex-benchmark.svg" alt="Python"></a>
-  <a href="https://github.com/ywatanabe1989/scitex-benchmark/actions/workflows/test.yml"><img src="https://github.com/ywatanabe1989/scitex-benchmark/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
-  <a href="https://codecov.io/gh/ywatanabe1989/scitex-benchmark"><img src="https://codecov.io/gh/ywatanabe1989/scitex-benchmark/graph/badge.svg" alt="Coverage"></a>
-  <a href="https://scitex-benchmark.readthedocs.io/en/latest/"><img src="https://readthedocs.org/projects/scitex-benchmark/badge/?version=latest" alt="Docs"></a>
-  <a href="https://www.gnu.org/licenses/agpl-3.0"><img src="https://img.shields.io/badge/license-AGPL_v3-blue.svg" alt="License: AGPL v3"></a>
+  <a href="https://pypi.org/project/scitex-benchmark/"><img src="https://img.shields.io/pypi/v/scitex-benchmark?label=pypi" alt="pypi"></a>
+  <a href="https://pypi.org/project/scitex-benchmark/"><img src="https://img.shields.io/pypi/pyversions/scitex-benchmark?label=python" alt="python"></a>
+  <a href="https://scitex-benchmark.readthedocs.io/en/latest/"><img src="https://img.shields.io/readthedocs/scitex-benchmark?label=docs" alt="docs"></a>
+</p>
+<p align="center">
+  <a href="https://github.com/ywatanabe1989/scitex-benchmark/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ywatanabe1989/scitex-benchmark/ci.yml?branch=develop&label=tests" alt="tests"></a>
+  <a href="https://codecov.io/gh/ywatanabe1989/scitex-benchmark"><img src="https://img.shields.io/codecov/c/github/ywatanabe1989/scitex-benchmark/develop?label=cov" alt="cov"></a>
 </p>
 <!-- scitex-badges:end -->
 
 ---
 
-## Installation
+## Quick Start
 
-```bash
-pip install scitex-benchmark
-```
+```python
+import scitex_benchmark as sb
 
-## Architecture
+my_input = list(range(10_000))
 
-```
-src/scitex_benchmark/
-├── benchmark.py     # high-level benchmark() runner + statistical comparisons
-├── profiler.py      # Profiler context manager (wall-clock + memory)
-├── monitor.py       # long-running resource monitor (CPU/RAM/GPU)
-└── _skills/         # SciTeX skills metadata
+# Single-function benchmark
+result = sb.benchmark_function(
+    sorted,
+    args=(my_input,),
+    iterations=20,
+    warmup=2,
+)
+print(f"{result.function_name}: {result.mean_time:.3f}s ± {result.std_time:.3f}s")
+
+# Compare two implementations
+df = sb.compare_implementations(
+    implementations={"v1": sorted, "v2": list},
+    test_data_generator=lambda: ((my_input,), {}),
+)
+print(df)
 ```
 
 ## Demo
 
 ```mermaid
 flowchart LR
-    Code[user code] --> P[Profiler ctx]
+    Code[user code] --> P[profile_function]
     Code --> B[benchmark - repeated runs]
-    Code --> M[Monitor - long runs]
-    P --> Stats[wall-clock + RSS]
+    Code --> M[track_performance - every call]
+    P --> Stats[time + memory]
     B --> Stats
     M --> Stats
     Stats --> Report[summary - DataFrame / CSV]
 ```
 
-## Quick Start
+<p align="center"><sub><b>Figure 1.</b> Demo. Profile, benchmark, or monitor any callable; results land in DataFrames/CSVs.</sub></p>
 
-```python
-import scitex_benchmark as bm
+## Installation
 
-# Quick wall-clock + memory snapshot
-with bm.Profiler() as p:
-    work()
-print(p.summary())
+```bash
+uv pip install "scitex-benchmark[all]"
 ```
+
+<details>
+<summary><strong>Extras</strong></summary>
+
+| Extra | Enables |
+|-------|---------|
+| `all` | Everything below (`dev` + `docs`) |
+| `dev` | Test/lint tools (`pytest`, `ruff`, `scitex-dev`) |
+| `docs` | Sphinx build (`sphinx`, theme/parser extensions) |
+
+</details>
+
+## Architecture
+
+```mermaid
+flowchart LR
+    FN[callable] --> BP[benchmark_function]
+    BP --> DF[results DataFrame]
+    SUITE[BenchmarkSuite] --> BP
+    DF --> CSV[CSV on disk]
+    PROF[profile_function] --> CP[cProfile stats]
+    MON[PerformanceMonitor] --> RSS[time / memory / errors of calls]
+```
+
+<p align="center"><sub><b>Figure 2.</b> Architecture. Callables flow into benchmark runs, profilers, or monitors; outputs are DataFrames, CSVs, or stat reports.</sub></p>
 
 ## 1 Interfaces
 
@@ -73,33 +104,40 @@ print(p.summary())
 <br>
 
 ```python
-import scitex_benchmark as bm
+import scitex_benchmark as sb
 
-# Benchmark suite — time/memory across input sizes
-suite = bm.BenchmarkSuite("io")
-suite.add_benchmark(my_func, gen_input, "name", sizes=["1MB", "10MB"])
+# Benchmark suite — repeated runs collected in one table
+suite = sb.BenchmarkSuite("sorting")
+suite.add_benchmark(sorted, lambda: ((list(range(1_000)),), {}), "1,000 values")
+suite.add_benchmark(sorted, lambda: ((list(range(10_000)),), {}), "10,000 values")
 results = suite.run()
 
-# Runtime monitor — alerts when CPU/RAM/disk thresholds breached
-monitor = bm.RuntimeMonitor(cpu_threshold=80, mem_threshold=90)
-with monitor:
-    long_running_job()
+# Performance monitor — time, memory change and errors of each call
+from scitex_benchmark.monitor import start_monitoring
 
-# Profiler — quick wall-clock + memory snapshot
-with bm.Profiler() as p:
-    work()
-print(p.summary())
+@sb.track_performance
+def job(n):
+    return sum(range(n))
+
+start_monitoring()
+job(10_000)
+stats = sb.get_performance_stats()
+
+# Profiler decorator — cProfile instrumentation
+@sb.profile_function
+def hot_function(x):
+    return x ** 2
 ```
 
 </details>
 
 ## Status
 
-Standalone fork of `scitex.benchmark`. Only dep is `psutil`. The umbrella
+Standalone fork of `scitex.benchmark`. Core deps are `pandas` / `numpy` /
+`psutil` / `scitex-io` / `scitex-stats` / `scitex-logging`. The umbrella
 package's `scitex.benchmark` import path is preserved via a `sys.modules`-alias
-bridge. Convenience builders inside `benchmark.py` import `scitex.io`/`scitex.stats`
-*lazily* if you opt in — without those installed they simply error out at
-the call site, but the core API works without them.
+bridge. The `scitex-io` / `scitex-stats` convenience builders are core
+dependencies, so every suite constructor works out of the box.
 
 ## Part of SciTeX
 
@@ -107,7 +145,7 @@ the call site, but the core API works without them.
 the umbrella with `pip install scitex[benchmark]` to use as
 `scitex.benchmark` (Python) or `scitex benchmark ...` (CLI).
 
->Four Freedoms for Scientific Research
+>Four Freedoms for Research
 >
 >0. The freedom to **run** your research anywhere — your machine, your terms.
 >1. The freedom to **study** how every step works — from raw data to final manuscript.
