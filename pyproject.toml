@@ -54,7 +54,7 @@ where = ["src"]
 exclude = ["scitex_benchmark._sphinx_html*"]
 
 [tool.setuptools.package-data]
-scitex_benchmark = ["_skills/**/*.md"]
+scitex_benchmark = ["_skills/**/*.md", "_sphinx_html/**/*"]
 
 [project.entry-points."scitex_dev.skills"]
 scitex-benchmark = "scitex_benchmark"
