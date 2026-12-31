@@ -79,7 +79,7 @@ print(suite.compare_with_baseline("baseline.csv")[["size", "speedup"]])
 - `benchmark_module(module_name, pattern="test_*")`: a suite of the matching
   functions of a module, which are called without arguments.
 - `run_all_benchmarks(output_dir="./benchmark_results")`: runs the built-in suites
-  for scitex-io (files up to 100 MB) and scitex-stats, writes CSV files and returns
+  for NumPy file loading (up to 100 MB) and SciPy Pearson correlation, writes CSV files and returns
   a dict of DataFrames.
 
 ## Profile

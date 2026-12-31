@@ -14,7 +14,9 @@ import os
 import random
 import tempfile
 import time
+from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 import scitex_logging as slogging
@@ -25,6 +27,8 @@ from scitex_benchmark.benchmark import (
     benchmark_function,
     benchmark_module,
     compare_implementations,
+    create_io_benchmark_suite,
+    create_stats_benchmark_suite,
 )
 
 # ============================================================================
@@ -1006,8 +1010,10 @@ class TestBenchmarkOutputContract:
             return value + increment
 
         suite.add_benchmark(
-            report_target, lambda size: ((4,), {"increment": 2}),
-            name="report-target", sizes=["tiny", "small"],
+            report_target,
+            lambda size: ((4,), {"increment": 2}),
+            name="report-target",
+            sizes=["tiny", "small"],
         )
         # Act
         result = suite.run(iterations=2, verbose=verbose)
@@ -1024,8 +1030,14 @@ class TestBenchmarkOutputContract:
             result["size"].tolist(),
             slogging.get_level(),
         ) == (
-            verbose, verbose, verbose, "", [(4, 2)] * 8,
-            [2, 2], ["tiny", "small"], report_log_threshold,
+            verbose,
+            verbose,
+            verbose,
+            "",
+            [(4, 2)] * 8,
+            [2, 2],
+            ["tiny", "small"],
+            report_log_threshold,
         )
 
     def test_suite_report_keeps_stderr_diagnostics_separate(
@@ -1059,7 +1071,9 @@ def test_suite_measures_data_of_each_size():
     # Arrange
     seen = []
     suite = BenchmarkSuite("sizes")
-    suite.add_benchmark(seen.append, lambda size: (("x" * size,), {}), "append", sizes=[1, 10])
+    suite.add_benchmark(
+        seen.append, lambda size: (("x" * size,), {}), "append", sizes=[1, 10]
+    )
     # Act
     suite.run(iterations=1, verbose=False)
     # Assert
@@ -1099,7 +1113,9 @@ def test_compare_implementations_gives_all_of_them_the_same_untouched_data():
 
     # Act
     compare_implementations(
-        {"a": spoils_its_input, "b": reads}, lambda: (([random.random() for _ in range(3)],), {}), iterations=1
+        {"a": spoils_its_input, "b": reads},
+        lambda: (([random.random() for _ in range(3)],), {}),
+        iterations=1,
     )
     # Assert
     assert seen["first"] == seen["second"]
@@ -1109,9 +1125,52 @@ def test_compare_implementations_has_one_baseline_for_each_size():
     # Arrange
     implementations = {"a": lambda n: sum(range(n)), "b": lambda n: n}
     # Act
-    df = compare_implementations(implementations, lambda size: ((size,), {}), iterations=2, sizes=[10, 1000])
+    df = compare_implementations(
+        implementations, lambda size: ((size,), {}), iterations=2, sizes=[10, 1000]
+    )
     # Assert
     assert df[df["implementation"] == "a"]["speedup"].tolist() == [1.0, 1.0]
+
+
+def test_suite_passes_default_as_an_explicit_size():
+    # Arrange
+    seen = []
+    suite = BenchmarkSuite("sizes")
+
+    def inputs(*, size):
+        return (size,), {}
+
+    suite.add_benchmark(seen.append, inputs, sizes=["default"])
+    # Act
+    suite.run(iterations=1, verbose=False)
+    # Assert
+    assert set(seen) == {"default"}
+
+
+def test_io_suite_cleans_up_its_inputs():
+    # Arrange
+    paths = set()
+    suite = create_io_benchmark_suite()
+
+    def load(path):
+        paths.add(Path(path))
+        return np.load(path)
+
+    suite.benchmarks[0].update(func=load, sizes=["1MB"])
+    # Act
+    suite.run(iterations=1, verbose=False)
+    # Assert
+    assert [path.exists() for path in paths] == [False]
+
+
+def test_stats_suite_runs_at_both_sizes():
+    # Arrange
+    suite = create_stats_benchmark_suite()
+    # Act
+    report = suite.run(iterations=1, verbose=False)
+    # Assert
+    assert report["size"].tolist() == ["1000_samples", "10000_samples"]
+
 
 if __name__ == "__main__":
     import os

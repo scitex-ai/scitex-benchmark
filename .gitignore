@@ -27,3 +27,5 @@ docs/sphinx/api/
 .scitex/dev/*
 !.scitex/dev/config.yaml
 /.worktrees/
+
+/src/scitex_benchmark/_sphinx_html/
