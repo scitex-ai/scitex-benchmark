@@ -1007,6 +1007,26 @@ class TestDefaultAlertHandler:
 # Main
 # ============================================================================
 
+
+def test_an_alert_handler_may_read_the_statistics():
+    """It used to wait for a lock that its own caller held, for ever."""
+    # Arrange
+    import threading
+
+    from scitex_benchmark.monitor import PerformanceMetric, PerformanceMonitor
+
+    monitor = PerformanceMonitor()
+    monitor.start()
+    seen = []
+    monitor.add_alert_callback(lambda alert: seen.append(monitor.get_stats("f")["count"]))
+    slow = PerformanceMetric(timestamp=0.0, function="f", duration=5.0)
+    worker = threading.Thread(target=monitor.record_metric, args=(slow,), daemon=True)
+    # Act
+    worker.start()
+    worker.join(10)
+    # Assert
+    assert seen == [1]
+
 if __name__ == "__main__":
     import os
 

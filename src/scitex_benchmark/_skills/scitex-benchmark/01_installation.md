@@ -11,4 +11,4 @@ tags: [scitex-benchmark-installation]
 pip install scitex-benchmark
 ```
 
-System requirements: Python ≥ 3.11.
+System requirements: Python ≥ 3.10.

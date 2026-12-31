@@ -1,13 +1,13 @@
 ---
 name: scitex-benchmark
 description: |
-  [WHAT] Benchmarking utilities for SciTeX scripts and modules — wall/CPU timers, statistical comparison runners, and scriptable harnesses for repeatable performance measurement.
+  [WHAT] Benchmarking utilities for Python functions — repeated timing with mean and spread, comparison of implementations, benchmark suites over input sizes, cProfile decorators and a monitor of function calls.
   [WHEN] Comparing implementations or guarding against perf regressions in research code.
-  [HOW] `from scitex_benchmark import benchmark` or `scitex-benchmark --help`.
+  [HOW] `import scitex_benchmark as sb`, then `sb.benchmark_function(func, args=(x,))` or `sb.compare_implementations(...)`.
 primary_interface: python
 interfaces:
   python: 3
-  cli: 1
+  cli: 0
   mcp: 0
   skills: 2
   hook: 0
@@ -16,16 +16,30 @@ canonical-location: scitex-benchmark/src/scitex_benchmark/_skills/scitex-benchma
 tags: [scitex-benchmark]
 ---
 
-> **Interfaces:** Python ⭐⭐⭐ · CLI ⭐ · MCP — · Skills ⭐⭐ · Hook — · HTTP —
+> **Interfaces:** Python ⭐⭐⭐ · CLI — · MCP — · Skills ⭐⭐ · Hook — · HTTP —
 
 # scitex-benchmark
 
-Performance benchmarking + monitoring + profiling. Decorate hot functions with `@benchmark` to record execution time and memory; wrap a block with `Monitor` to track CPU/RAM/GPU over a long-running job; `profile_call(func, ...)` runs cProfile + line_profiler in one shot. Drop-in replacement for `time.perf_counter() + tracemalloc.get_traced_memory()` boilerplate at the top of analysis scripts.
+Performance benchmarking, profiling and monitoring of functions.
 
-See README.md and the package's public `__init__.py` for the full
-function list. This skill leaf exists so agents discover the package
-exists and roughly what shape it has — refer to the source for
-signatures.
+```python
+import scitex_benchmark as sb
+
+result = sb.benchmark_function(sorted, args=(list(range(1000)),), iterations=20)
+print(result.mean_time, result.std_time)     # seconds
+
+
+@sb.profile_function                         # cProfile for every call
+def work(n):
+    return sum(range(n))
+
+
+work(10_000)
+print(sb.get_profile_report()["work"]["total_time"])
+```
+
+`@track_performance` and `PerformanceMonitor` collect duration, memory change and
+errors of calls; they do not sample CPU or GPU. There is no command line.
 
 ## Sub-skills
 

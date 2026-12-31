@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scitex-benchmark"
-version = "0.1.6"
+version = "0.2.0"
 description = "Performance benchmarking, runtime monitoring, and profiling helpers — standalone module from the SciTeX ecosystem"
 readme = "README.md"
 license = "AGPL-3.0-only"
 requires-python = ">=3.10"
-authors = [{name = "Yusuke Watanabe", email = "ywatanabe@scitex.ai"}]
+authors = [{name = "SciTeX"}]
 keywords = ["scitex", "benchmark", "profiler", "monitor", "performance", "psutil"]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -22,8 +22,7 @@ dependencies = [
     "pandas",
     "numpy",
     "psutil",
-    "scitex-io",
-    "scitex-stats",
+    "scipy",
     "scitex-logging>=0.2.1",
 ]
 
@@ -46,15 +45,16 @@ all = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/ywatanabe1989/scitex-benchmark"
-Repository = "https://github.com/ywatanabe1989/scitex-benchmark"
+Homepage = "https://github.com/scitex-ai/scitex-benchmark"
+Repository = "https://github.com/scitex-ai/scitex-benchmark"
 Documentation = "https://scitex-benchmark.readthedocs.io"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+exclude = ["scitex_benchmark._sphinx_html*"]
 
 [tool.setuptools.package-data]
-scitex_benchmark = ["_skills/**/*.md"]
+scitex_benchmark = ["_skills/**/*.md", "_sphinx_html/**/*"]
 
 [project.entry-points."scitex_dev.skills"]
 scitex-benchmark = "scitex_benchmark"

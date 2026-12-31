@@ -9,7 +9,7 @@
 <p align="center"><b>Performance benchmarking, runtime monitoring, and profiling helpers.</b></p>
 
 <p align="center">
-  <a href="https://scitex-benchmark.readthedocs.io/">Full Documentation</a> · <code>uv pip install scitex-benchmark[all]</code>
+  <a href="https://scitex-benchmark.readthedocs.io/">Full Documentation</a> · <code>uv pip install scitex-benchmark</code>
 </p>
 
 <!-- scitex-badges:start -->
@@ -19,8 +19,8 @@
   <a href="https://scitex-benchmark.readthedocs.io/en/latest/"><img src="https://img.shields.io/readthedocs/scitex-benchmark?label=docs" alt="docs"></a>
 </p>
 <p align="center">
-  <a href="https://github.com/ywatanabe1989/scitex-benchmark/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ywatanabe1989/scitex-benchmark/ci.yml?branch=develop&label=tests" alt="tests"></a>
-  <a href="https://codecov.io/gh/ywatanabe1989/scitex-benchmark"><img src="https://img.shields.io/codecov/c/github/ywatanabe1989/scitex-benchmark/develop?label=cov" alt="cov"></a>
+  <a href="https://github.com/scitex-ai/scitex-benchmark/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/scitex-ai/scitex-benchmark/ci.yml?branch=develop&label=tests" alt="tests"></a>
+  <a href="https://codecov.io/gh/scitex-ai/scitex-benchmark"><img src="https://img.shields.io/codecov/c/github/scitex-ai/scitex-benchmark/develop?label=cov" alt="cov"></a>
 </p>
 <!-- scitex-badges:end -->
 
@@ -68,7 +68,7 @@ flowchart LR
 ## Installation
 
 ```bash
-uv pip install "scitex-benchmark[all]"
+uv pip install scitex-benchmark
 ```
 
 <details>
@@ -106,10 +106,12 @@ flowchart LR
 ```python
 import scitex_benchmark as sb
 
-# Benchmark suite — repeated runs collected in one table
+# Benchmark suite — time across input sizes; gen_input(size) returns (args, kwargs)
 suite = sb.BenchmarkSuite("sorting")
-suite.add_benchmark(sorted, lambda: ((list(range(1_000)),), {}), "1,000 values")
-suite.add_benchmark(sorted, lambda: ((list(range(10_000)),), {}), "10,000 values")
+def gen_input(size):
+    return (list(range(size)),), {}
+
+suite.add_benchmark(sorted, gen_input, "sort", sizes=[1_000, 10_000])
 results = suite.run()
 
 # Performance monitor — time, memory change and errors of each call
@@ -134,10 +136,9 @@ def hot_function(x):
 ## Status
 
 Standalone fork of `scitex.benchmark`. Core deps are `pandas` / `numpy` /
-`psutil` / `scitex-io` / `scitex-stats` / `scitex-logging`. The umbrella
+`psutil` / `scipy` / `scitex-logging`. The umbrella
 package's `scitex.benchmark` import path is preserved via a `sys.modules`-alias
-bridge. The `scitex-io` / `scitex-stats` convenience builders are core
-dependencies, so every suite constructor works out of the box.
+bridge. The built-in suites measure NumPy file loading and SciPy Pearson correlation.
 
 ## Part of SciTeX
 

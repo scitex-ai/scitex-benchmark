@@ -8,6 +8,7 @@ dist/
 .pytest_cache/
 .ruff_cache/
 .coverage
+/.coverage.*
 htmlcov/
 .tox/
 .mypy_cache/
@@ -25,3 +26,4 @@ docs/sphinx/api/
 !.scitex/dev/
 .scitex/dev/*
 !.scitex/dev/config.yaml
+/.worktrees/

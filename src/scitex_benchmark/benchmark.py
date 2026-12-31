@@ -7,10 +7,12 @@
 Core benchmarking functionality for SciTeX.
 """
 
+import copy
 import gc
 import inspect
 import os
 import time
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
@@ -143,9 +145,51 @@ def benchmark_function(
     )
 
 
+def _size_parameter(test_data_generator: Callable) -> Optional[inspect.Parameter]:
+    """Find a parameter that accepts a benchmark size."""
+    try:
+        parameters = inspect.signature(test_data_generator).parameters.values()
+    except (TypeError, ValueError):
+        return None
+    return next(
+        (
+            p
+            for p in parameters
+            if (
+                p.name == "size"
+                and p.kind
+                in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)
+            )
+            or (
+                p.default is p.empty
+                and p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+            )
+        ),
+        None,
+    )
+
+
+def _check_sizes(test_data_generator: Callable, sizes) -> None:
+    if sizes and len(sizes) > 1 and _size_parameter(test_data_generator) is None:
+        raise ValueError(
+            f"sizes {list(sizes)} would all measure the same data: the test data "
+            "generator takes no argument. Give it one, for example "
+            "lambda size: ((make_data(size),), {})"
+        )
+
+
+def _data_of(test_data_generator: Callable, size):
+    parameter = _size_parameter(test_data_generator) if size is not None else None
+    if parameter is not None:
+        if parameter.kind != parameter.POSITIONAL_ONLY and parameter.name == "size":
+            return test_data_generator(size=size)
+        return test_data_generator(size)
+    return test_data_generator()
+
+
 def compare_implementations(
     implementations: Dict[str, Callable],
-    test_data_generator: Callable[[], Tuple[tuple, dict]],
+    test_data_generator: Callable[..., Tuple[tuple, dict]],
     iterations: int = 10,
     sizes: Optional[List[str]] = None,
 ) -> pd.DataFrame:
@@ -157,43 +201,45 @@ def compare_implementations(
     implementations : dict
         Dictionary mapping implementation names to functions
     test_data_generator : callable
-        Function that returns (args, kwargs) for testing
+        Function that returns (args, kwargs) for testing. With ``sizes`` it takes
+        the size as its argument. The generated inputs must support deep copying.
     iterations : int
         Number of iterations per implementation
     sizes : list, optional
-        List of input sizes to test
+        Input sizes to test; the result then has a ``size`` column and each
+        speedup is relative to the first implementation at the same size
 
     Returns
     -------
     pd.DataFrame
         Comparison results
     """
+    _check_sizes(test_data_generator, sizes)
     results = []
-
-    for name, func in implementations.items():
-        # Generate test data
-        args, kwargs = test_data_generator()
-
-        # Benchmark
-        result = benchmark_function(
-            func, args=args, kwargs=kwargs, iterations=iterations
-        )
-
-        results.append(
-            {
+    for size in sizes or [None]:
+        # The same data for all of them, and a fresh copy for each, because an
+        # implementation may change its input.
+        data = _data_of(test_data_generator, size)
+        for name, func in implementations.items():
+            args, kwargs = copy.deepcopy(data) if len(implementations) > 1 else data
+            result = benchmark_function(
+                func, args=args, kwargs=kwargs, iterations=iterations
+            )
+            row = {
                 "implementation": name,
                 "mean_time": result.mean_time,
                 "std_time": result.std_time,
-                "speedup": 1.0,  # Will calculate relative to baseline
             }
-        )
+            results.append(row if size is None else {"size": size, **row})
 
     df = pd.DataFrame(results)
 
-    # Calculate speedup relative to first implementation
-    baseline_time = df.iloc[0]["mean_time"]
-    df["speedup"] = baseline_time / df["mean_time"]
-
+    # Speedup relative to the first implementation, within each size
+    if sizes:
+        baseline = df.groupby("size", sort=False)["mean_time"].transform("first")
+    else:
+        baseline = df.iloc[0]["mean_time"]
+    df["speedup"] = baseline / df["mean_time"]
     return df
 
 
@@ -208,17 +254,25 @@ class BenchmarkSuite:
     def add_benchmark(
         self,
         func: Callable,
-        test_data_generator: Callable[[], Tuple[tuple, dict]],
+        test_data_generator: Callable[
+            ..., Tuple[tuple, dict] | AbstractContextManager[Tuple[tuple, dict]]
+        ],
         name: Optional[str] = None,
         sizes: Optional[List[str]] = None,
     ):
-        """Add a benchmark to the suite."""
+        """Add a benchmark using a generator of (args, kwargs).
+
+        A size-aware generator receives the requested size. It can return a
+        context manager that keeps temporary inputs alive during timing.
+        """
+        _check_sizes(test_data_generator, sizes)
         self.benchmarks.append(
             {
                 "func": func,
                 "data_gen": test_data_generator,
                 "name": name or func.__name__,
                 "sizes": sizes or ["default"],
+                "has_explicit_sizes": bool(sizes),
             }
         )
 
@@ -232,16 +286,23 @@ class BenchmarkSuite:
 
             for size in benchmark["sizes"]:
                 # Generate test data
-                args, kwargs = benchmark["data_gen"]()
-
-                # Run benchmark
-                result = benchmark_function(
-                    benchmark["func"],
-                    args=args,
-                    kwargs=kwargs,
-                    iterations=iterations,
-                    input_size=size,
+                data = _data_of(
+                    benchmark["data_gen"],
+                    size if benchmark.get("has_explicit_sizes") else None,
                 )
+                inputs = (
+                    data
+                    if isinstance(data, AbstractContextManager)
+                    else nullcontext(data)
+                )
+                with inputs as (args, kwargs):
+                    result = benchmark_function(
+                        benchmark["func"],
+                        args=args,
+                        kwargs=kwargs,
+                        iterations=iterations,
+                        input_size=size,
+                    )
 
                 result_dict = result.to_dict()
                 result_dict["size"] = size
@@ -324,15 +385,17 @@ def create_io_benchmark_suite() -> BenchmarkSuite:
     suite = BenchmarkSuite("IO Operations")
 
     # Benchmark numpy file loading
-    def numpy_data_gen():
-        data = np.random.randn(1000, 1000)
-        with tempfile.NamedTemporaryFile(suffix=".npy", delete=False) as f:
-            np.save(f.name, data)
-            return (f.name,), {}
+    @contextmanager
+    def numpy_data_gen(size):
+        n = int(size.removesuffix("MB")) * 1_000_000 // 8  # float64
+        data = np.random.default_rng(0).standard_normal(n)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "data.npy"
+            np.save(path, data)
+            yield (str(path),), {}
 
-    import scitex_io
     suite.add_benchmark(
-        scitex_io.load, numpy_data_gen, "load_numpy", sizes=["1MB", "10MB", "100MB"]
+        np.load, numpy_data_gen, "load_numpy", sizes=["1MB", "10MB", "100MB"]
     )
 
     return suite
@@ -341,18 +404,20 @@ def create_io_benchmark_suite() -> BenchmarkSuite:
 def create_stats_benchmark_suite() -> BenchmarkSuite:
     """Create benchmark suite for statistics operations."""
     import numpy as np
+    from scipy.stats import pearsonr
 
     suite = BenchmarkSuite("Statistics Operations")
 
     # Benchmark correlation
-    def corr_data_gen():
-        x = np.random.randn(1000)
-        y = x + np.random.randn(1000) * 0.5
-        return (x, y), {"n_perm": 1000}
+    def corr_data_gen(size):
+        n = int(size.removesuffix("_samples"))
+        rng = np.random.default_rng(0)
+        x = rng.standard_normal(n)
+        y = x + rng.standard_normal(n) * 0.5
+        return (x, y), {}
 
-    import scitex_stats
     suite.add_benchmark(
-        scitex_stats.corr_test,
+        pearsonr,
         corr_data_gen,
         "correlation_test",
         sizes=["1000_samples", "10000_samples"],
