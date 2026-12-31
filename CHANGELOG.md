@@ -7,20 +7,19 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-- `profile_module()` names the right place for its results, `get_report()` of the profiler that
-  it returns. It named `get_profile_report()`, which does not have them.
-- The skill pages and the README name only what exists: `@benchmark`, `Monitor`, `profile_call`
-  and a command line do not. They say that `track_performance` needs `start_monitoring()`. A test
-  runs every example.
-- Fix benchmarks over several sizes: `sizes` was only a label, and every row measured
-  the same data. The test data generator now receives the size; several sizes with a
-  generator that takes none raise `ValueError`. The built-in I/O and statistics suites
-  now really measure the sizes they name.
-- Fix `compare_implementations()`: each implementation got other random data, and one
-  that changed its input changed it for later runs. All get the same data now, and
-  `sizes` is no longer ignored.
-- Fix profiling after a profiled function failed ("Another profiling tool is already
-  active"), and a deadlock when an alert handler read the statistics.
+## [0.2.0] - 2026-12-31
+
+- Benchmark suites generate inputs for each requested size. A multi-size benchmark requires a size-aware generator.
+- The built-in I/O benchmark uses NumPy and removes its temporary files. The statistics suite measures SciPy's Pearson correlation.
+- Implementation comparisons use copies of the same inputs and report speedups against the first implementation at each size. Inputs must support deep copying.
+- Profiling can continue after a profiled function raises, and alert handlers can read monitor statistics. Elapsed times use a monotonic clock.
+- The README and skill guides include tested examples for benchmarking, profiling and monitoring.
+
+## [0.1.6] - 2026-12-09
+
+- Preserve user-requested benchmark and profiler reports on stdout using the SciTeX plain console.
+- Declare the SciTeX Logging dependency required by the reporting code.
+- Qualify the reviewed source and distribution artifacts before explicitly publishing from main.
 
 ## [0.1.3]
 
